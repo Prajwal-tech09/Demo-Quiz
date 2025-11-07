@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Quiz Master Chatbot</title>
+
+<style>
+  :root { --blue:#2ea3f2; --ink:#0e1a36; --panel:#1b274b; --well:#0f1b3a; --line:#2c3e70; --text:#fff;}
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:Arial,sans-serif;background:var(--ink);color:var(--text);}
+
+  /* Intro Page */
+  #intro-page{
+    max-width:800px;margin:60px auto;text-align:center;padding:20px;
+  }
+  #intro-page h1{font-size:46px;margin-bottom:10px;}
+  #intro-page p{font-size:18px;opacity:.85;line-height:1.6;}
+
+  /* Start Button */
+  #chat-launch{
+    margin-top:35px;
+    display:inline-block;
+    background:var(--blue);
+    padding:15px 30px;
+    border-radius:8px;
+    font-size:20px;
+    cursor:pointer;
+    box-shadow:0 4px 12px rgba(0,0,0,.4);
+  }
+
+  /* Quiz Page */
+  #quiz-app{
+    max-width:700px;margin:30px auto;background:var(--panel);
+    border-radius:12px;padding:20px;box-shadow:0 5px 20px rgba(0,0,0,0.4);
+    display:none;
+  }
+
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
+  header h1 { margin:0; }
+
+  #chat { min-height:300px; max-height:500px; overflow-y:auto; padding:15px; background:var(--well); border-radius:10px; border:1px solid var(--line); margin-bottom:15px; }
+
+  .message { display:flex; gap:10px; margin-bottom:12px; align-items:flex-end; }
+  .message.user { justify-content:flex-end; }
+  .avatar {
+    width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    background:#256aa5;overflow:hidden;
+  }
+  .avatar.bot { background:#263863; }
+  .user-img {width:100%;height:100%;object-fit:cover;border-radius:50%;}
+  .bubble { padding:10px 15px; border-radius:20px; max-width:75%; word-wrap:break-word; }
+  .message.user .bubble { background:var(--blue); border-bottom-right-radius:0; }
+  .message.bot .bubble { background:#3b4f8c; border-bottom-left-radius:0; }
+
+  form{display:flex;gap:10px;}
+  input{flex:1;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--well);color:white;}
+  button{background:var(--blue);border:none;padding:10px 14px;border-radius:6px;color:white;font-weight:bold;cursor:pointer;}
+
+  .options {margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;}
+  .opt-btn{background:var(--blue);border:none;padding:8px;border-radius:6px;color:white;font-weight:bold;cursor:pointer;}
+
+  /* Typing */
+  #typing-indicator {display:flex;gap:10px;align-items:center;}
+  .typing{background:#3b4f8c;padding:10px 15px;border-radius:20px;border-bottom-left-radius:0;}
+
+  /* API Key Popup */
+  #api-modal { position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center; }
+  #api-modal .box { background:var(--panel); padding:20px; border-radius:10px; width:300px; text-align:center; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+
+<!-- INTRO PAGE -->
+<div id="intro-page">
+  <h1>Welcome to Quiz Master 🎓</h1>
+  <p>Bot developed by: Team CodeXnx</p>
+
+  <img src="bot_image.png" style="width:200px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.4);">
+
+  <p style="margin-top:20px;">
+    Improve your knowledge and challenge your mind.<br>
+    Click below to start the quiz!
+  </p>
+
+  <div id="chat-launch">Start Quiz 💬</div>
+</div>
+
+<!-- CHAT APP -->
+<div id="quiz-app">
+<header>
+  <h1>Quiz Master</h1>
+  <div style="display:flex; gap:10px;">
+    <button id="voice-btn">🔇 Voice: OFF</button>
+    <button id="set-key-btn">Set API Key</button>
+    <button id="clear-btn">Clear</button>
+  </div>
+</header>
+
+<div id="chat"></div>
+
+<form id="chat-form">
+  <input id="chat-input" placeholder="Type topic or 'random'...">
+  <button type="submit">Send</button>
+</form>
+</div>
+
+<!-- API Modal -->
+<div id="api-modal">
+  <div class="box">
+    <h3>Enter Gemini API Key</h3>
+    <input id="api-key-input" style="width:100%;padding:8px;margin-bottom:10px;">
+    <button id="save-key">Save Key</button>
+  </div>
+</div>
+
+<script>
+/* === CONFIG === */
+const BASE = "http://127.0.0.1:5000";
+const chat=document.getElementById("chat");
+let waitingTopic=true,waitingCount=false,topic="",quiz=[],index=0,score=0,voiceOn=false;
+
+/* === Voice === */
+document.getElementById("voice-btn").onclick=()=>{
+  voiceOn=!voiceOn;
+  document.getElementById("voice-btn").innerText = voiceOn ? "🔊 Voice: ON" : "🔇 Voice: OFF";
+};
+function speak(t){ if(!voiceOn) return; let u=new SpeechSynthesisUtterance(t); speechSynthesis.cancel(); speechSynthesis.speak(u); }
+
+/* === Helpers === */
+function post(u,d){return fetch(BASE+u,{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json());}
+function escapeHTML(s){return s.replaceAll('<','&lt;').replaceAll('>','&gt;');}
+function hideTyping(){let t=document.getElementById("typing-indicator");if(t) t.remove();}
+function showTyping(){hideTyping();chat.insertAdjacentHTML("beforeend",`<div id="typing-indicator"><div class="avatar bot">🤖</div><div class="typing">...</div></div>`);}
+
+/* === Message UI === */
+function msg(t,who="bot"){
+  hideTyping();
+  chat.insertAdjacentHTML("beforeend",`
+    <div class="message ${who}">
+      ${who==="bot" ? `<div class="avatar bot">🤖</div>` : ""}
+      <div class="bubble">${t}</div>
+      ${who==="user" ? `<div class="avatar user"><img src="me.jpg" class="user-img"></div>` : ""}
+    </div>`);
+  chat.scrollTop=chat.scrollHeight;
+}
+
+/* === API Key === */
+document.getElementById("set-key-btn").onclick=()=>document.getElementById("api-modal").style.display="flex";
+document.getElementById("save-key").onclick=async()=>{ let k=document.getElementById("api-key-input").value.trim(); showTyping(); let r=await post("/set-api-key",{api_key:k}); hideTyping(); msg(r.success?"✅ API Key Saved":"❌ Invalid API Key"); document.getElementById("api-modal").style.display="none"; };
+
+/* === Clear === */
+document.getElementById("clear-btn").onclick=()=>{ chat.innerHTML=""; waitingTopic=true;waitingCount=false;quiz=[];index=0;score=0; msg("Chat cleared. Enter topic to start."); };
+
+/* === Chat Logic === */
+document.getElementById("chat-form").onsubmit=async(e)=>{
+  e.preventDefault();
+  let text=document.getElementById("chat-input").value.trim();
+  if(!text) return;
+  msg(escapeHTML(text),"user");
+  document.getElementById("chat-input").value="";
+
+  if(waitingTopic){
+    topic=text; waitingTopic=false; waitingCount=true;
+    msg("How many questions do you want? (1–20)"); speak("How many questions?");
+    return;
+  }
+
+  if(waitingCount){
+    let count=parseInt(text);
+    if(isNaN(count)||count<1||count>20){msg("❌ Enter 1–20");return;}
+    waitingCount=false;
+    showTyping();
+    let r=await post("/generate-quiz",{topic:topic,num_questions:count});
+    hideTyping();
+    if(r.error){msg("⚠ "+escapeHTML(r.error));waitingTopic=true;return;}
+    quiz=r.questions; index=0; score=0; showQuestion(); return;
+  }
+};
+
+function showQuestion(){
+  let q=quiz[index];
+  showTyping();
+  setTimeout(()=>{
+    msg(`Q${index+1}/${quiz.length}: ${escapeHTML(q.question)}<br>
+    <div class="options">
+       ${q.options.map((o,i)=>`<button class="opt-btn" onclick="ans(${i})">${escapeHTML(o)}</button>`).join("")}
+    </div>`);
+    speak(q.question);
+  },400);
+}
+
+window.ans=(i)=>{
+  let q=quiz[index];
+  msg(escapeHTML(q.options[i]),"user");
+  if(i===q.correct_answer){ score++; msg("✅ Correct!"); speak("Correct."); }
+  else{ msg("❌ Wrong! Correct: "+escapeHTML(q.options[q.correct_answer])); speak("Wrong."); }
+  index++;
+  if(index<quiz.length) showQuestion();
+  else { msg(`🎉 Quiz Completed! <b>Score: ${score}/${quiz.length}</b>`); speak(`Your score is ${score} out of ${quiz.length}`); waitingTopic=true; }
+};
+
+/* === Show Quiz Page === */
+document.getElementById("chat-launch").onclick=()=>{
+  document.getElementById("intro-page").style.display="none";
+  document.getElementById("quiz-app").style.display="block";
+};
+</script>
+
+</body>
+</html>
